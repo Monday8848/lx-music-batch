@@ -583,3 +583,42 @@ return file.mkdir(name).buildFileInfo();
 ### 14.4 结论
 
 官方版的更新提示只能跳浏览器，本改版把下载、校验、覆盖三步收进应用内，并额外提供静默自动更新开关。改动集中在自定义源初始化与存储层，不触碰播放、下载与界面主流程，回归结果与上一版一致。
+
+---
+
+## 15. v9 · `1.9.3-batch.3` 歌词补全（跨源 + DeepSeek）
+
+测试时间 2026-11-29。本节只记录 batch.3 增量，前 14 节结论仍有效。
+
+### 15.1 本版改动
+
+| 文件 | 内容 |
+|---|---|
+| `src/core/lyricSupplement.ts`（新增） | 补全入口：跨源借用现成翻译/罗马音 → DeepSeek 兜底。跨源复用 `findMusic`（歌名+歌手+时长±5s），译文按时间轴近似对齐（容差 500ms、命中率 ≥60%、≥4 行才采纳），防止拿错版本歌词 |
+| `src/core/download/index.ts` | 歌词写入前调用补全；失败仅记日志，不阻断下载 |
+| `src/config/defaultSetting.ts` / `app_setting.d.ts` | 新增 `download.isSupplementLyric`（默认开）、`download.isMachineTranslate`（默认关）、`download.isSupplementRomaji`（默认开）、`translate.apiKey` |
+| `LyricOptions.tsx` | 两级缩进勾选项 + API Key 输入框（`secureTextEntry`，失焦保存） |
+| 三语 `lang/*.json` | 新增 5 键：缺失时自动补全 / 缺失时生成罗马音 / 用 DeepSeek 兜底 / 兜底提示 / DeepSeek API Key |
+| DeepSeek 调用 | `https://api.deepseek.com/chat/completions`，模型 `deepseek-v4-flash`（2026-07 后 `deepseek-chat` 已弃用），`thinking: disabled`、`response_format: json_object`、`temperature 0.3`、25s 超时 |
+
+### 15.2 验证结果
+
+| 项 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | 新增/改动文件 0 错误；全项目仍为 5 处上游既有错误 |
+| `npx eslint` | 新增/改动文件 0 问题 |
+| 对齐算法 | 旁路脚本：±200ms 内命中率 100%；时间轴完全错位的版本命中 0 被拒；多时间标签行取首个 |
+| Gradle `assembleRelease` | BUILD SUCCESSFUL，3m16s |
+| APK 元数据 | 包名 `cn.toside.music.mobile.batch`、versionName `1.9.3-batch.3`、versionCode `85002`、应用名 `LX Music Batch` |
+| bundle 校验 | `api.deepseek.com`、`deepseek-v4-flash`、`supplementLyric`、`translate.apiKey` 均在；6 条新文案按 Hermes 字节码 UTF-16 段命中；官方更新源 `publish/version.json` / `api.github.com` 命中 0 |
+| 补丁 | 相对干净上游 v1.9.3 重新生成：84 文件 / 375KB，`patch --dry-run` 退出码 0 |
+
+### 15.3 未覆盖
+
+- DeepSeek 真实调用未验证（沙箱无 Key）：请求体/响应解析按官方文档实现，首次真机使用建议先单独勾选兜底开关试一首。
+- 跨源对齐依赖各平台翻译与主歌词时间轴接近（同一首歌的官方歌词通常满足）；逐字歌词（`lxlyric`）不参与补全。
+- 罗马音由模型生成，多音字按上下文推断，不保证与歌手实际唱法一致。
+
+### 15.4 结论
+
+「没有翻译」从断头路变成两级兜底：先零成本借其它平台的现成歌词，再可选地交给 DeepSeek 生成中文与罗马音。补全全程不阻断下载主流程，隐私边界（是否外发歌词）由用户显式开启并填 Key 控制。
