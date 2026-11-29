@@ -449,7 +449,7 @@ const writeTaskLyric = async(task: DownloadTask, isRefresh = false): Promise<Lyr
       setting['download.isDownloadTLyric'],
       setting['download.isDownloadRLyric'],
     )
-    await writeFile(getLyricPath(task.filePath), merged, 'utf8')
+    if (setting['download.isDownloadLyric']) await writeFile(getLyricPath(task.filePath), merged, 'utf8')
     if (setting['download.isEmbedLyric']) await writeLyric(task.filePath, merged)
     return { state: 'ok', error: '' }
   } catch (err: any) {
@@ -498,7 +498,8 @@ const writeTaskMetadata = async(task: DownloadTask) => {
     }
   }
 
-  if (setting['download.isDownloadLyric']) {
+  // 落盘 .lrc 与写入内嵌标签是两个独立开关，任一开启都需要走歌词流程
+  if (setting['download.isDownloadLyric'] || setting['download.isEmbedLyric']) {
     const result = await writeTaskLyric(task, false)
     task.lyricState = result.state
     if (result.error) warnings.push(`歌词写入失败: ${result.error}`)
@@ -1173,10 +1174,11 @@ const patchLyricRetry = (patch: Partial<LyricRetryStatus>) => {
 /** 当前这轮「重下失败歌词」的进度，给下载页按钮用 */
 export const getLyricRetryStatus = () => lyricRetry
 
-/** 判断一首已完成的任务是不是缺歌词：以磁盘上的 .lrc 为准，比历史状态更可靠 */
+/** 判断一首已完成的任务是不是缺歌词：以磁盘上的 .lrc 为准，比历史状态更可靠；关闭落盘后歌词只存在于内嵌，不再判定缺失 */
 const isLyricMissing = async(task: DownloadTask) => {
   if (task.status !== 'done' || !task.filePath) return false
   if (task.lyricState === 'skip') return false
+  if (!settingState.setting['download.isDownloadLyric']) return false
   try {
     const lrcPath = getLyricPath(task.filePath)
     if (!await existsFile(lrcPath)) return true

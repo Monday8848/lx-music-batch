@@ -1,6 +1,6 @@
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/android/app/build.gradle repo-build/android/app/build.gradle
 --- /tmp/base193/lx-music-mobile-1.9.3/android/app/build.gradle	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/android/app/build.gradle	2026-11-29 14:08:34.283026873 +0800
++++ repo-build/android/app/build.gradle	2026-11-29 15:23:08.712533499 +0800
 @@ -98,8 +98,10 @@
      return packageJson
  }
@@ -8,7 +8,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 -def verCode = npmPackageJson["versionCode"]
 -def verName = npmPackageJson["version"]
 +// 改版序号：同一上游基线上每次迭代递增，versionCode 同步 +1，保证可覆盖安装
-+def batchIndex = 3
++def batchIndex = 4
 +def verCode = npmPackageJson["versionCode"] + 5
 +def verName = npmPackageJson["version"] + "-batch.${batchIndex}"
  def applicationName = npmPackageJson["name"]
@@ -419,8 +419,8 @@ Binary files /tmp/base193/lx-music-mobile-1.9.3/docs/screenshots/06-download-pag
 Binary files /tmp/base193/lx-music-mobile-1.9.3/docs/screenshots/07-download-page-v6.png and repo-build/docs/screenshots/07-download-page-v6.png differ
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/docs/TEST-REPORT.md repo-build/docs/TEST-REPORT.md
 --- /tmp/base193/lx-music-mobile-1.9.3/docs/TEST-REPORT.md	1970-01-01 08:00:00.000000000 +0800
-+++ repo-build/docs/TEST-REPORT.md	2026-11-29 01:21:54.079249426 +0800
-@@ -0,0 +1,585 @@
++++ repo-build/docs/TEST-REPORT.md	2026-11-29 14:25:47.410545568 +0800
+@@ -0,0 +1,624 @@
 +# 测试报告：LX Music 批量下载共存版（v8 · 上游 1.9.3）
 +
 +| 项 | 值 |
@@ -1006,6 +1006,45 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +### 14.4 结论
 +
 +官方版的更新提示只能跳浏览器，本改版把下载、校验、覆盖三步收进应用内，并额外提供静默自动更新开关。改动集中在自定义源初始化与存储层，不触碰播放、下载与界面主流程，回归结果与上一版一致。
++
++---
++
++## 15. v9 · `1.9.3-batch.3` 歌词补全（跨源 + DeepSeek）
++
++测试时间 2026-11-29。本节只记录 batch.3 增量，前 14 节结论仍有效。
++
++### 15.1 本版改动
++
++| 文件 | 内容 |
++|---|---|
++| `src/core/lyricSupplement.ts`（新增） | 补全入口：跨源借用现成翻译/罗马音 → DeepSeek 兜底。跨源复用 `findMusic`（歌名+歌手+时长±5s），译文按时间轴近似对齐（容差 500ms、命中率 ≥60%、≥4 行才采纳），防止拿错版本歌词 |
++| `src/core/download/index.ts` | 歌词写入前调用补全；失败仅记日志，不阻断下载 |
++| `src/config/defaultSetting.ts` / `app_setting.d.ts` | 新增 `download.isSupplementLyric`（默认开）、`download.isMachineTranslate`（默认关）、`download.isSupplementRomaji`（默认开）、`translate.apiKey` |
++| `LyricOptions.tsx` | 两级缩进勾选项 + API Key 输入框（`secureTextEntry`，失焦保存） |
++| 三语 `lang/*.json` | 新增 5 键：缺失时自动补全 / 缺失时生成罗马音 / 用 DeepSeek 兜底 / 兜底提示 / DeepSeek API Key |
++| DeepSeek 调用 | `https://api.deepseek.com/chat/completions`，模型 `deepseek-v4-flash`（2026-07 后 `deepseek-chat` 已弃用），`thinking: disabled`、`response_format: json_object`、`temperature 0.3`、25s 超时 |
++
++### 15.2 验证结果
++
++| 项 | 结果 |
++|---|---|
++| `npx tsc --noEmit` | 新增/改动文件 0 错误；全项目仍为 5 处上游既有错误 |
++| `npx eslint` | 新增/改动文件 0 问题 |
++| 对齐算法 | 旁路脚本：±200ms 内命中率 100%；时间轴完全错位的版本命中 0 被拒；多时间标签行取首个 |
++| Gradle `assembleRelease` | BUILD SUCCESSFUL，3m16s |
++| APK 元数据 | 包名 `cn.toside.music.mobile.batch`、versionName `1.9.3-batch.3`、versionCode `85002`、应用名 `LX Music Batch` |
++| bundle 校验 | `api.deepseek.com`、`deepseek-v4-flash`、`supplementLyric`、`translate.apiKey` 均在；6 条新文案按 Hermes 字节码 UTF-16 段命中；官方更新源 `publish/version.json` / `api.github.com` 命中 0 |
++| 补丁 | 相对干净上游 v1.9.3 重新生成：84 文件 / 375KB，`patch --dry-run` 退出码 0 |
++
++### 15.3 未覆盖
++
++- DeepSeek 真实调用未验证（沙箱无 Key）：请求体/响应解析按官方文档实现，首次真机使用建议先单独勾选兜底开关试一首。
++- 跨源对齐依赖各平台翻译与主歌词时间轴接近（同一首歌的官方歌词通常满足）；逐字歌词（`lxlyric`）不参与补全。
++- 罗马音由模型生成，多音字按上下文推断，不保证与歌手实际唱法一致。
++
++### 15.4 结论
++
++「没有翻译」从断头路变成两级兜底：先零成本借其它平台的现成歌词，再可选地交给 DeepSeek 生成中文与罗马音。补全全程不阻断下载主流程，隐私边界（是否外发歌词）由用户显式开启并填 Key 控制。
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/.gitignore repo-build/.gitignore
 --- /tmp/base193/lx-music-mobile-1.9.3/.gitignore	2026-11-28 11:46:03.000000000 +0800
 +++ repo-build/.gitignore	2026-11-22 20:42:06.845192854 +0800
@@ -2003,8 +2042,8 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
        "license": "MIT",
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/README.md repo-build/README.md
 --- /tmp/base193/lx-music-mobile-1.9.3/README.md	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/README.md	2026-11-29 01:21:45.323264213 +0800
-@@ -1,117 +1,239 @@
++++ repo-build/README.md	2026-11-29 14:25:47.408545598 +0800
+@@ -1,117 +1,249 @@
 -<p align="center"><a href="https://github.com/lyswhut/lx-music-mobile"><img width="200" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/icon.png" alt="lx-music logo"></a></p>
 +# LX Music 安卓改版：批量下载
  
@@ -2028,7 +2067,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 -## 说明
 +- 包名：`cn.toside.music.mobile.batch`（共存版，可与官方版同时安装）
 +- 应用名：`LX Music Batch`（桌面图标显示，用于和官方版区分）
-+- 版本：`1.9.3-batch.2`（versionCode 85001）
++- 版本：`1.9.3-batch.3`（versionCode 85002）
 +- 最低系统：Android 5.0（API 21），targetSdk 29
 +- 签名：需自备证书，配置方法见 §4 构建（`keystore.properties` 不入库）
  
@@ -2062,7 +2101,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +| 音质 | `128k` / `320k` / `FLAC` / `FLAC 24bit` / `自动最高`；选中档位缺档时自动降一档 |
 +| 文件命名 | `歌手 - 歌名` / `歌名 - 歌手` / `歌名` / `自定义模板` |
 +| 命名模板 | 支持 `{歌名}` `{歌手}` `{专辑}` `{音轨号}` `{年份}`（也认 `{title}` `{artist}` 等英文占位符） |
-+| 歌词 | 总开关；翻译歌词；罗马音歌词；写入音频标签 |
++| 歌词 | 总开关；翻译歌词；罗马音歌词；缺失时自动补全；DeepSeek 兜底；写入音频标签 |
 +| 封面与标签 | 下载封面；写歌名/歌手/专辑；写音轨号/年份/流派 |
 +| 下载行为 | 跳过已存在文件；完成后通知系统媒体库；同时下载数 1–5；失败重试 0–3；仅 WiFi 下载 |
 +| 保存目录 | `Download/LXMusic/<歌单名>/` |
@@ -2174,30 +2213,43 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +> 服务端修的接口问题（例如某个平台歌单打不开）不需要换脚本；脚本版本号对齐后，更新提示会自动消失。
  
 -### 三、音乐平台别名
-+## 2. 安装
++### 歌词补全
  
 -3.1 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意。如果官方音乐平台觉得不妥，可联系本项目更改或移除。
-+> **共存版**：包名 `cn.toside.music.mobile.batch`，与官方 `cn.toside.music.mobile` 不同，**可以直接和官方 LX Music 一起装**，不用卸载官方版。两边的设置、歌单、下载队列、登录状态完全隔离。
++有些歌曲在哪个平台都没有人上传翻译，下载时只能拿到原文歌词。本改版会在歌词缺失时自动补齐，写入 `.lrc` 的同一句会按「原文 / 译文 / 罗马音」连续多行：
  
 -### 四、资源使用
++- **先找现成的**：按歌名 + 歌手 + 时长（±5 秒）去其它音源搜索同一首歌，借用对方的官方翻译/罗马音；译文时间轴与主歌词偏差超过 500ms 或命中率低于 60% 视为不同版本，直接弃用，不会错拼歌词
++- **再交给 DeepSeek**：跨源也找不到、且在设置里勾选「用 DeepSeek 兜底」并填好 API Key 时，把歌词逐行发给 [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing)（`deepseek-v4-flash`，关闭思考模式）生成简体中文翻译与日语罗马音，模型按上下文给汉字选读音，整行转写
++- **隐私**：开启兜底后歌词会发送到 DeepSeek 服务器；不勾选、不填 Key 时只有跨源能力，歌词不出本机。API Key 仅保存在本机应用数据内，不随仓库或安装包分发
++- 补全失败（超时 / 限流 / 网络错误）不影响下载，歌曲照常完成，仅记录日志
++- 默认设置：跨源补全开启，兜底与罗马音生成关闭
+ 
+-4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系本项目移除。
++## 2. 安装
+ 
+-### 五、免责声明
++> **共存版**：包名 `cn.toside.music.mobile.batch`，与官方 `cn.toside.music.mobile` 不同，**可以直接和官方 LX Music 一起装**，不用卸载官方版。两边的设置、歌单、下载队列、登录状态完全隔离。
+ 
+-5.1 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
 +```bash
 +adb install -r lx-music-mobile-v1.9.3-batch.2-universal.apk
 +```
  
--4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系本项目移除。
+-### 六、使用限制
 +- `universal`：通用包（含 arm64-v8a 与 armeabi-v7a），约 28 MB，不确定架构时用。
 +- `arm64-v8a`：仅 64 位 ARM 手机，约 14 MB，绝大多数手机装这个。
  
--### 五、免责声明
+-6.1 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流。本项目不对项目内的技术可能存在违反当地法律法规的行为作保证。
 +> 若你之前装过包名与官方相同的旧改版，那个和官方版不能共存，需要手动卸载（`adb uninstall cn.toside.music.mobile`）。本共存版不受影响。
  
--5.1 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
+-6.2 **禁止在违反当地法律法规的情况下使用本项目。** 对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
 +两版的下载目录都是 `Download/LXMusic/`，文件放在一起；同一首歌重复下载会按 `(2)` 递增，不会互相覆盖。
  
--### 六、使用限制
+-### 七、版权保护
 +## 3. 使用
  
--6.1 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流。本项目不对项目内的技术可能存在违反当地法律法规的行为作保证。
+-7.1 音乐平台不易，请尊重版权，支持正版。
 +1. 打开 App → 设置 → 基本设置 → 自定义源 → 导入你的音源脚本。
 +2. 设置 → 下载：选音质档位、歌词（含翻译/罗马音）、封面与标签、命名方式、并发与重试。
 +3. 进入歌单，点底部「下载全部」；或在列表里多选后点「下载」。
@@ -2205,10 +2257,10 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +5. 文件位于 `内部存储/Download/LXMusic/<歌单名>/`，扩展名跟随音源实际格式（`.mp3` / `.flac`）。
 +6. 如果某些歌下载时歌词没拿到（音源超时、返回空、当时关了歌词开关），音频是好的、只是缺 `.lrc`：到下载页点「重下失败歌词」，会把这批任务重新拉一遍歌词，按钮上会显示 `歌词 3/10` 的进度，结束后 toast 汇总补齐几首、还差几首。判定以磁盘为准——只要同名 `.lrc` 缺失或为空就会被补，手动删掉的也能补回来；下载时没开歌词的（`skip`）不会被翻旧账。
  
--6.2 **禁止在违反当地法律法规的情况下使用本项目。** 对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
+-### 八、非商业性质
 +## 4. 构建
  
--### 七、版权保护
+-8.1 本项目仅用于对技术可行性的探索及研究，不接受任何商业（包括但不限于广告等）合作及捐赠。
 +```bash
 +# 环境：JDK 17+、Android SDK 36、NDK 26.1.10909125、Node 18+
 +npm install --legacy-peer-deps
@@ -2217,13 +2269,13 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +./gradlew assembleRelease
 +```
  
--7.1 音乐平台不易，请尊重版权，支持正版。
+-### 九、接受协议
 +> `dependencies-patch.js` 修改 `node_modules/react-native-local-media-metadata` 的两个 Java 文件（「写扩展标签」「下载完扫描媒体库」的前提），并删除 `@craftzdog/react-native-buffer` 里嵌套的 `quick-base64@3`（它与原生链接的 v2 不兼容，会让任何 base64 运算抛 `undefined is not a function`）。`package.json` 的 `overrides` 已固化这条规则，重新 `npm install` 也不会复发。
  
--### 八、非商业性质
+-9.1 若你使用了本项目，即代表你接受本协议。
 +签名配置在 `android/keystore.properties`：
  
--8.1 本项目仅用于对技术可行性的探索及研究，不接受任何商业（包括但不限于广告等）合作及捐赠。
+----
 +```properties
 +storeFile=lxmusic-batch.keystore
 +storePassword=<你的签名口令>
@@ -2231,16 +2283,13 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +keyPassword=<你的签名口令>
 +```
  
--### 九、接受协议
-+> `keystore.properties` 含签名口令，已列在 `.gitignore` 中，**不要提交、不要随源码分发**。口令只保存在你本地。
- 
--9.1 若你使用了本项目，即代表你接受本协议。
-+`signing/lxmusic-batch.keystore` 是本次构建使用的开发证书。只有使用同一证书签名，后续版本才能覆盖安装本次 APK；正式分发请替换为你自己的证书。
- 
-----
-+源码改动见 `patch/lx-music-batch.patch`（71 个文件），应用到 v1.9.3 源码：
- 
 -若对此有疑问请 mail to: lyswhut+qq.com (请将 `+` 替换成 `@`)
++> `keystore.properties` 含签名口令，已列在 `.gitignore` 中，**不要提交、不要随源码分发**。口令只保存在你本地。
++
++`signing/lxmusic-batch.keystore` 是本次构建使用的开发证书。只有使用同一证书签名，后续版本才能覆盖安装本次 APK；正式分发请替换为你自己的证书。
++
++源码改动见 `patch/lx-music-batch.patch`（71 个文件），应用到 v1.9.3 源码：
++
 +```bash
 +patch -p1 -E < patch/lx-music-batch.patch   # -E 用于删除被替换的旧占位文件
 +cp signing/lxmusic-batch.keystore android/app/
@@ -2522,7 +2571,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
  
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/config/defaultSetting.ts repo-build/src/config/defaultSetting.ts
 --- /tmp/base193/lx-music-mobile-1.9.3/src/config/defaultSetting.ts	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/src/config/defaultSetting.ts	2026-11-29 13:57:58.025562111 +0800
++++ repo-build/src/config/defaultSetting.ts	2026-11-29 15:23:08.709533392 +0800
 @@ -68,10 +68,31 @@
    'list.isSaveScrollLocation': true,
    'list.addMusicLocationType': 'top',
@@ -2531,7 +2580,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  'download.fileName': '歌手 - 歌名',
 +  'download.fileNameTemplate': '{歌手} - {歌名}',
 +  'download.quality': 'auto',
-+  'download.isDownloadLyric': true,
++  'download.isDownloadLyric': false,
 +  'download.isDownloadTLyric': true,
 +  'download.isDownloadRLyric': true,
 +  'download.isSupplementLyric': true,
@@ -2570,8 +2619,8 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
  
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/core/download/index.ts repo-build/src/core/download/index.ts
 --- /tmp/base193/lx-music-mobile-1.9.3/src/core/download/index.ts	1970-01-01 08:00:00.000000000 +0800
-+++ repo-build/src/core/download/index.ts	2026-11-29 13:59:47.225925579 +0800
-@@ -0,0 +1,1278 @@
++++ repo-build/src/core/download/index.ts	2026-11-29 15:23:08.707533321 +0800
+@@ -0,0 +1,1280 @@
 +import RNFS from 'react-native-fs'
 +import { NativeModules } from 'react-native'
 +
@@ -3023,7 +3072,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +      setting['download.isDownloadTLyric'],
 +      setting['download.isDownloadRLyric'],
 +    )
-+    await writeFile(getLyricPath(task.filePath), merged, 'utf8')
++    if (setting['download.isDownloadLyric']) await writeFile(getLyricPath(task.filePath), merged, 'utf8')
 +    if (setting['download.isEmbedLyric']) await writeLyric(task.filePath, merged)
 +    return { state: 'ok', error: '' }
 +  } catch (err: any) {
@@ -3072,7 +3121,8 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +    }
 +  }
 +
-+  if (setting['download.isDownloadLyric']) {
++  // 落盘 .lrc 与写入内嵌标签是两个独立开关，任一开启都需要走歌词流程
++  if (setting['download.isDownloadLyric'] || setting['download.isEmbedLyric']) {
 +    const result = await writeTaskLyric(task, false)
 +    task.lyricState = result.state
 +    if (result.error) warnings.push(`歌词写入失败: ${result.error}`)
@@ -3747,10 +3797,11 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +/** 当前这轮「重下失败歌词」的进度，给下载页按钮用 */
 +export const getLyricRetryStatus = () => lyricRetry
 +
-+/** 判断一首已完成的任务是不是缺歌词：以磁盘上的 .lrc 为准，比历史状态更可靠 */
++/** 判断一首已完成的任务是不是缺歌词：以磁盘上的 .lrc 为准，比历史状态更可靠；关闭落盘后歌词只存在于内嵌，不再判定缺失 */
 +const isLyricMissing = async(task: DownloadTask) => {
 +  if (task.status !== 'done' || !task.filePath) return false
 +  if (task.lyricState === 'skip') return false
++  if (!settingState.setting['download.isDownloadLyric']) return false
 +  try {
 +    const lrcPath = getLyricPath(task.filePath)
 +    if (!await existsFile(lrcPath)) return true
@@ -4673,7 +4724,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
    saveIgnoreVersion(version)
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/lang/en-us.json repo-build/src/lang/en-us.json
 --- /tmp/base193/lx-music-mobile-1.9.3/src/lang/en-us.json	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/src/lang/en-us.json	2026-11-29 14:01:32.570346833 +0800
++++ repo-build/src/lang/en-us.json	2026-11-29 15:23:08.711533463 +0800
 @@ -388,6 +388,23 @@
    "setting_theme": "Theme",
    "setting_version": "Update",
@@ -4707,7 +4758,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download": "Download",
 +  "setting_download_quality": "Default download quality",
 +  "setting_download_quality_tip": "Downloads the selected quality and falls back to a lower one when unavailable. Auto picks FLAC 24bit → FLAC → 320k → 128k. Files keep the source format, no transcoding.",
-+  "setting_download_lyric": "Download lyrics",
++  "setting_download_lyric": "Save lyrics file (.lrc)",
 +  "setting_download_pic": "Download cover",
 +  "setting_download_metadata": "Write music tags",
 +  "setting_download_file_name": "File naming",
@@ -4758,7 +4809,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download_machine_translate_tip": "Looks for existing lyrics on other sources first, then asks DeepSeek. Lyrics leave this device; the API key is stored only in this app and billed by usage.",
 +  "setting_translate_api_key": "DeepSeek API key",
 +  "setting_download_embed_lyric": "Embed into audio tags",
-+  "setting_download_lyric_tip": "Translation and romanization are merged into the same .lrc by timestamp. Nothing is downloaded when the main switch is off.",
++  "setting_download_lyric_tip": "Lyrics are fetched only when at least one switch is on; translation and romanization are merged by timestamp. Without saving files, lyrics live only inside audio tags and no .lrc is created.",
 +  "setting_download_meta_group": "Cover & tags",
 +  "setting_download_extra_metadata": "Write track / year / genre",
 +  "setting_download_meta_tip": "Cover is embedded into the audio file, no extra image file is saved.",
@@ -4805,7 +4856,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
  }
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/lang/zh-cn.json repo-build/src/lang/zh-cn.json
 --- /tmp/base193/lx-music-mobile-1.9.3/src/lang/zh-cn.json	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/src/lang/zh-cn.json	2026-11-29 14:01:32.562346953 +0800
++++ repo-build/src/lang/zh-cn.json	2026-11-29 15:23:08.711533463 +0800
 @@ -388,6 +388,23 @@
    "setting_theme": "主题设置",
    "setting_version": "软件更新",
@@ -4839,7 +4890,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download": "下载",
 +  "setting_download_quality": "默认下载音质",
 +  "setting_download_quality_tip": "优先按所选音质下载；音源没有该档位时自动降一档。「自动最高」按 FLAC 24bit → FLAC → 320k → 128k 取最高可用。文件保持音源原格式，不做转码。",
-+  "setting_download_lyric": "下载歌词",
++  "setting_download_lyric": "保存歌词文件 (.lrc)",
 +  "setting_download_pic": "下载封面",
 +  "setting_download_metadata": "写入歌曲标签",
 +  "setting_download_file_name": "文件命名方式",
@@ -4890,7 +4941,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download_machine_translate_tip": "先在其它音源找现成歌词，仍缺失时发给 DeepSeek 生成。歌词会离开本机，API Key 只保存在本应用内，按量计费。",
 +  "setting_translate_api_key": "DeepSeek API Key",
 +  "setting_download_embed_lyric": "写入音频标签",
-+  "setting_download_lyric_tip": "翻译与罗马音按时间轴合并进同一个 .lrc，同一句会连续输出多行；总开关关闭时不下载任何歌词。",
++  "setting_download_lyric_tip": "两个开关至少开一个才会获取歌词；翻译与罗马音按时间轴合并，同一句连续输出多行。不保存文件时歌词只写入音频标签，不会在下载目录生成 .lrc。",
 +  "setting_download_meta_group": "封面与标签",
 +  "setting_download_extra_metadata": "写入音轨号 / 年份 / 流派",
 +  "setting_download_meta_tip": "封面写入音频内嵌图，不额外保存图片文件。",
@@ -4937,7 +4988,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
  }
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/lang/zh-tw.json repo-build/src/lang/zh-tw.json
 --- /tmp/base193/lx-music-mobile-1.9.3/src/lang/zh-tw.json	2026-11-28 11:46:03.000000000 +0800
-+++ repo-build/src/lang/zh-tw.json	2026-11-29 14:01:32.567346878 +0800
++++ repo-build/src/lang/zh-tw.json	2026-11-29 15:23:08.711533463 +0800
 @@ -388,6 +388,23 @@
    "setting_theme": "主題設定",
    "setting_version": "軟體更新",
@@ -4971,7 +5022,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download": "下載",
 +  "setting_download_quality": "預設下載音質",
 +  "setting_download_quality_tip": "優先依所選音質下載；音源沒有該檔位時自動降一檔。「自動最高」依 FLAC 24bit → FLAC → 320k → 128k 取最高可用。檔案保持音源原格式，不做轉碼。",
-+  "setting_download_lyric": "下載歌詞",
++  "setting_download_lyric": "儲存歌詞檔案 (.lrc)",
 +  "setting_download_pic": "下載封面",
 +  "setting_download_metadata": "寫入歌曲標籤",
 +  "setting_download_file_name": "檔案命名方式",
@@ -5022,7 +5073,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  "setting_download_machine_translate_tip": "先在其它音源找現成歌詞，仍缺失時送給 DeepSeek 產生。歌詞會離開本機，API Key 只保存在本應用內，依用量計費。",
 +  "setting_translate_api_key": "DeepSeek API Key",
 +  "setting_download_embed_lyric": "寫入音訊標籤",
-+  "setting_download_lyric_tip": "翻譯與羅馬音依時間軸合併進同一個 .lrc，同一句會連續輸出多行；總開關關閉時不下載任何歌詞。",
++  "setting_download_lyric_tip": "兩個開關至少開一個才會取得歌詞；翻譯與羅馬音依時間軸合併，同一句連續輸出多行。不儲存檔案時歌詞只寫入音訊標籤，不會在下載目錄產生 .lrc。",
 +  "setting_download_meta_group": "封面與標籤",
 +  "setting_download_extra_metadata": "寫入音軌號 / 年份 / 流派",
 +  "setting_download_meta_tip": "封面寫入音訊內嵌圖，不額外儲存圖片檔案。",
@@ -6481,7 +6532,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +})
 diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '--exclude=*.apk' -x lx-music-batch.patch /tmp/base193/lx-music-mobile-1.9.3/src/screens/Home/Views/Setting/settings/Download/LyricOptions.tsx repo-build/src/screens/Home/Views/Setting/settings/Download/LyricOptions.tsx
 --- /tmp/base193/lx-music-mobile-1.9.3/src/screens/Home/Views/Setting/settings/Download/LyricOptions.tsx	1970-01-01 08:00:00.000000000 +0800
-+++ repo-build/src/screens/Home/Views/Setting/settings/Download/LyricOptions.tsx	2026-11-29 14:01:20.908521603 +0800
++++ repo-build/src/screens/Home/Views/Setting/settings/Download/LyricOptions.tsx	2026-11-29 15:23:08.710533427 +0800
 @@ -0,0 +1,128 @@
 +import { memo, useEffect, useState } from 'react'
 +import { StyleSheet, View } from 'react-native'
@@ -6518,6 +6569,7 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +  const machineTranslate = useSettingValue('download.isMachineTranslate')
 +  const embed = useSettingValue('download.isEmbedLyric')
 +  const savedKey = useSettingValue('translate.apiKey')
++  const hasLyric = enabled || embed
 +
 +  const [apiKey, setApiKey] = useState(savedKey)
 +  useEffect(() => { setApiKey(savedKey) }, [savedKey])
@@ -6535,40 +6587,45 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +        label={t('setting_download_lyric')}
 +        onChange={check => { updateSetting({ 'download.isDownloadLyric': check }) }}
 +      />
++      <CheckBoxItem
++        check={embed}
++        label={t('setting_download_embed_lyric')}
++        onChange={check => { updateSetting({ 'download.isEmbedLyric': check }) }}
++      />
 +      <SubItem
 +        check={tlyric}
-+        disabled={!enabled}
++        disabled={!hasLyric}
 +        label={t('setting_download_tlyric')}
 +        onChange={check => { updateSetting({ 'download.isDownloadTLyric': check }) }}
 +      />
 +      <SubItem
 +        level={2}
 +        check={supplement}
-+        disabled={!enabled || !tlyric}
++        disabled={!hasLyric || !tlyric}
 +        label={t('setting_download_supplement_lyric')}
 +        onChange={check => { updateSetting({ 'download.isSupplementLyric': check }) }}
 +      />
 +      <SubItem
 +        check={rlyric}
-+        disabled={!enabled}
++        disabled={!hasLyric}
 +        label={t('setting_download_rlyric')}
 +        onChange={check => { updateSetting({ 'download.isDownloadRLyric': check }) }}
 +      />
 +      <SubItem
 +        level={2}
 +        check={supplementRomaji}
-+        disabled={!enabled || !rlyric || !supplement}
++        disabled={!hasLyric || !rlyric || !supplement}
 +        label={t('setting_download_supplement_romaji')}
 +        onChange={check => { updateSetting({ 'download.isSupplementRomaji': check }) }}
 +      />
 +      <SubItem
 +        level={2}
 +        check={machineTranslate}
-+        disabled={!enabled || !tlyric || !supplement}
++        disabled={!hasLyric || !tlyric || !supplement}
 +        label={t('setting_download_machine_translate')}
 +        onChange={check => { updateSetting({ 'download.isMachineTranslate': check }) }}
 +      />
-+      {enabled && tlyric && supplement && machineTranslate
++      {hasLyric && tlyric && supplement && machineTranslate
 +        ? (
 +            <View style={styles.keyBox}>
 +              <InputItem
@@ -6584,12 +6641,6 @@ diff --color -ruN '--exclude=node_modules' '--exclude=.git' '--exclude=build' '-
 +            </View>
 +          )
 +        : null}
-+      <SubItem
-+        check={embed}
-+        disabled={!enabled}
-+        label={t('setting_download_embed_lyric')}
-+        onChange={check => { updateSetting({ 'download.isEmbedLyric': check }) }}
-+      />
 +      <Text size={12} color={theme['c-font-label']} style={styles.tip}>{t('setting_download_lyric_tip')}</Text>
 +    </SubTitle>
 +  )

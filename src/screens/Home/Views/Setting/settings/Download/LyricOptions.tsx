@@ -33,6 +33,7 @@ export default memo(() => {
   const machineTranslate = useSettingValue('download.isMachineTranslate')
   const embed = useSettingValue('download.isEmbedLyric')
   const savedKey = useSettingValue('translate.apiKey')
+  const hasLyric = enabled || embed
 
   const [apiKey, setApiKey] = useState(savedKey)
   useEffect(() => { setApiKey(savedKey) }, [savedKey])
@@ -50,40 +51,45 @@ export default memo(() => {
         label={t('setting_download_lyric')}
         onChange={check => { updateSetting({ 'download.isDownloadLyric': check }) }}
       />
+      <CheckBoxItem
+        check={embed}
+        label={t('setting_download_embed_lyric')}
+        onChange={check => { updateSetting({ 'download.isEmbedLyric': check }) }}
+      />
       <SubItem
         check={tlyric}
-        disabled={!enabled}
+        disabled={!hasLyric}
         label={t('setting_download_tlyric')}
         onChange={check => { updateSetting({ 'download.isDownloadTLyric': check }) }}
       />
       <SubItem
         level={2}
         check={supplement}
-        disabled={!enabled || !tlyric}
+        disabled={!hasLyric || !tlyric}
         label={t('setting_download_supplement_lyric')}
         onChange={check => { updateSetting({ 'download.isSupplementLyric': check }) }}
       />
       <SubItem
         check={rlyric}
-        disabled={!enabled}
+        disabled={!hasLyric}
         label={t('setting_download_rlyric')}
         onChange={check => { updateSetting({ 'download.isDownloadRLyric': check }) }}
       />
       <SubItem
         level={2}
         check={supplementRomaji}
-        disabled={!enabled || !rlyric || !supplement}
+        disabled={!hasLyric || !rlyric || !supplement}
         label={t('setting_download_supplement_romaji')}
         onChange={check => { updateSetting({ 'download.isSupplementRomaji': check }) }}
       />
       <SubItem
         level={2}
         check={machineTranslate}
-        disabled={!enabled || !tlyric || !supplement}
+        disabled={!hasLyric || !tlyric || !supplement}
         label={t('setting_download_machine_translate')}
         onChange={check => { updateSetting({ 'download.isMachineTranslate': check }) }}
       />
-      {enabled && tlyric && supplement && machineTranslate
+      {hasLyric && tlyric && supplement && machineTranslate
         ? (
             <View style={styles.keyBox}>
               <InputItem
@@ -99,12 +105,6 @@ export default memo(() => {
             </View>
           )
         : null}
-      <SubItem
-        check={embed}
-        disabled={!enabled}
-        label={t('setting_download_embed_lyric')}
-        onChange={check => { updateSetting({ 'download.isEmbedLyric': check }) }}
-      />
       <Text size={12} color={theme['c-font-label']} style={styles.tip}>{t('setting_download_lyric_tip')}</Text>
     </SubTitle>
   )

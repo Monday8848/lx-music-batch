@@ -71,7 +71,7 @@ const defaultSetting: LX.AppSetting = {
   'download.fileName': '歌手 - 歌名',
   'download.fileNameTemplate': '{歌手} - {歌名}',
   'download.quality': 'auto',
-  'download.isDownloadLyric': true,
+  'download.isDownloadLyric': false,
   'download.isDownloadTLyric': true,
   'download.isDownloadRLyric': true,
   'download.isSupplementLyric': true,
