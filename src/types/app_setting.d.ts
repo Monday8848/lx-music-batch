@@ -377,6 +377,26 @@ declare global {
       'download.isDownloadRLyric': boolean
 
       /**
+       * 翻译/罗马音缺失时，是否去其它音源自动补全（零成本，仅复用现成歌词）
+       */
+      'download.isSupplementLyric': boolean
+
+      /**
+       * 跨源也找不到翻译时，是否调用 DeepSeek 生成（需要填写 API Key，会产生费用）
+       */
+      'download.isMachineTranslate': boolean
+
+      /**
+       * 无罗马音时是否自动生成。有 API Key 时由模型生成（含汉字），否则仅转写假名
+       */
+      'download.isSupplementRomaji': boolean
+
+      /**
+       * DeepSeek API Key，仅保存在本机应用数据内
+       */
+      'translate.apiKey': string
+
+      /**
        * 是否把歌词写入音频标签（否则只保存 .lrc 文件）
        */
       'download.isEmbedLyric': boolean

@@ -3,6 +3,7 @@ import { NativeModules } from 'react-native'
 
 import { getLyricInfo, getPicPath } from '@/core/music'
 import { handleGetOnlineMusicUrl } from '@/core/music/utils'
+import { supplementLyric } from '@/core/lyricSupplement'
 import { getData, saveData } from '@/plugins/storage'
 import settingState from '@/store/setting/state'
 import { log } from '@/utils/log'
@@ -428,10 +429,23 @@ const writeTaskLyric = async(task: DownloadTask, isRefresh = false): Promise<Lyr
     )
     const lyric = lyricInfo?.lyric?.trim() ?? ''
     if (!lyric) return { state: 'missing', error: '' }
+    let tlyric = lyricInfo.tlyric?.trim() ?? ''
+    let rlyric = lyricInfo.rlyric?.trim() ?? ''
+    try {
+      const supplement = await supplementLyric({ musicInfo: task.musicInfo, lyric, tlyric, rlyric })
+      if (supplement.tlyric) tlyric = supplement.tlyric
+      if (supplement.rlyric) rlyric = supplement.rlyric
+      if (supplement.fromCrossSource || supplement.fromModel) {
+        log.info(`lyric supplement ${task.musicInfo.name}`, supplement.fromCrossSource ? 'cross-source' : '', supplement.fromModel ? 'model' : '')
+      }
+    } catch (err: any) {
+      // 补全只是锦上添花，失败不能影响主歌词落盘
+      log.warn(`lyric supplement failed ${task.musicInfo.name}`, err?.message ?? err)
+    }
     const merged = mergeLyric(
       lyric,
-      lyricInfo.tlyric?.trim() ?? '',
-      lyricInfo.rlyric?.trim() ?? '',
+      tlyric,
+      rlyric,
       setting['download.isDownloadTLyric'],
       setting['download.isDownloadRLyric'],
     )
