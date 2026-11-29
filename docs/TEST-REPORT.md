@@ -622,3 +622,40 @@ return file.mkdir(name).buildFileInfo();
 ### 15.4 结论
 
 「没有翻译」从断头路变成两级兜底：先零成本借其它平台的现成歌词，再可选地交给 DeepSeek 生成中文与罗马音。补全全程不阻断下载主流程，隐私边界（是否外发歌词）由用户显式开启并填 Key 控制。
+
+---
+
+## 16. v10 · `1.9.3-batch.4` 默认不再生成 .lrc 歌词文件
+
+测试时间 2026-11-29。本节只记录 batch.4 增量。
+
+### 16.1 本版改动
+
+| 文件 | 内容 |
+|---|---|
+| `src/core/download/index.ts` | ① `.lrc` 落盘与内嵌标签彻底解耦：`writeTaskLyric` 里落盘改为受 `download.isDownloadLyric` 控制，内嵌仍受 `download.isEmbedLyric` 控制；② 歌词流程在**任一**开关开启时都会运行（原来只认落盘开关）；③ `isLyricMissing` 在落盘关闭时直接判「不缺」，避免「重下失败歌词」把全部任务误报 |
+| `src/config/defaultSetting.ts` | `download.isDownloadLyric` 默认 `true` → `false`（内嵌开关默认仍开） |
+| `LyricOptions.tsx` | 「保存歌词文件 (.lrc)」与「写入音频标签」提为两个并列根开关；翻译/罗马音/补全子项跟着任一开启而可用；Key 输入框条件同步调整 |
+| 三语 `lang/*.json` | 「下载歌词」改「保存歌词文件 (.lrc)」，提示语重写（两个开关至少开一个才获取歌词；不保存文件时歌词只写入音频标签） |
+
+### 16.2 验证结果
+
+| 项 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | 改动文件 0 错误（全项目仍为 5 处上游既有错误） |
+| `npx eslint` | 改动文件 0 问题 |
+| Gradle `assembleRelease` | BUILD SUCCESSFUL |
+| APK 元数据 | 包名 `cn.toside.music.mobile.batch`、versionName `1.9.3-batch.4`、versionCode `85003`、应用名 `LX Music Batch` |
+| bundle 校验 | 新文案三语全部命中（注意：Gradle hermesc 管道产出的字符串为 UTF-16 原文形态，需按 `utf-16-le` 查；`npx react-native bundle` 直出的是 `\uXXXX` 转义形态——两条管道编码不同，校验脚本必须同时覆盖）；官方更新源命中 0 |
+| 补丁 | 相对干净上游 v1.9.3：84 文件 / 389 KB，`patch -p1 --dry-run` 退出码 0 |
+
+### 16.3 行为说明与边界
+
+- 升级安装（batch.3 → batch.4）的用户**设置里已存的「下载歌词：开」不会被自动改**（做一次性迁移有误关手动开启的风险，已放弃）——需在 设置 → 下载 → 歌词 里手动关一次，之后长期生效。
+- 只内嵌不落盘时：歌词补全（跨源 + DeepSeek）结果仍会写入内嵌标签，功能不失效；「重下失败歌词」按钮因磁盘永远「缺」.lrc 而自动禁用/计数归零。
+- 旧版本已下载的 `.lrc` 不会被自动删除（用户明确选择自己删）。
+- 内嵌歌词读取依赖播放器支持 ID3/LRC 标签（海贝、Poweramp、MusicBee 等主流播放器均支持）。
+
+### 16.4 结论
+
+把「歌词放哪」的决定权交还用户：默认零杂散文件（只有音频本体，歌词在内），需要独立歌词文件的打开一个开关即可。上游耦合的「落盘必连带内嵌、关落盘则全无」逻辑被拆开，两个开关真正独立。
