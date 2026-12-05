@@ -46,8 +46,10 @@ export default memo(() => {
       const list = await listDir(target)
       setEntries(list)
       setDir(target)
-    } catch (err: any) {
-      toast(String(err?.message ?? err))
+    } catch {
+      // 目录还没建（从没下载过）或没权限时按空目录处理，不弹错误打断浏览
+      setEntries([])
+      setDir(target)
     }
   }, [])
 
