@@ -3,7 +3,7 @@ import { NativeModules } from 'react-native'
 
 import { getLyricInfo, getPicPath } from '@/core/music'
 import { handleGetOnlineMusicUrl } from '@/core/music/utils'
-import { supplementLyric } from '@/core/lyricSupplement'
+import { AI_LYRIC_TAG, supplementLyric } from '@/core/lyricSupplement'
 import { getData, saveData } from '@/plugins/storage'
 import settingState from '@/store/setting/state'
 import { log } from '@/utils/log'
@@ -419,7 +419,11 @@ interface LyricWriteResult {
  * 拉取并写入歌词。
  * 不抛异常，把结果作为返回值交出去：下载流程拿它记 warning，重下流程拿它做统计。
  */
-const writeTaskLyric = async(task: DownloadTask, isRefresh = false): Promise<LyricWriteResult> => {
+const writeTaskLyric = async(
+  task: DownloadTask,
+  isRefresh = false,
+  options?: { skipEmbed?: boolean, forceFile?: boolean },
+): Promise<LyricWriteResult> => {
   const setting = settingState.setting
   try {
     const lyricInfo = await withTimeout(
@@ -431,10 +435,12 @@ const writeTaskLyric = async(task: DownloadTask, isRefresh = false): Promise<Lyr
     if (!lyric) return { state: 'missing', error: '' }
     let tlyric = lyricInfo.tlyric?.trim() ?? ''
     let rlyric = lyricInfo.rlyric?.trim() ?? ''
+    let fromModel = false
     try {
       const supplement = await supplementLyric({ musicInfo: task.musicInfo, lyric, tlyric, rlyric })
       if (supplement.tlyric) tlyric = supplement.tlyric
       if (supplement.rlyric) rlyric = supplement.rlyric
+      fromModel = supplement.fromModel
       if (supplement.fromCrossSource || supplement.fromModel) {
         log.info(`lyric supplement ${task.musicInfo.name}`, supplement.fromCrossSource ? 'cross-source' : '', supplement.fromModel ? 'model' : '')
       }
@@ -442,15 +448,17 @@ const writeTaskLyric = async(task: DownloadTask, isRefresh = false): Promise<Lyr
       // 补全只是锦上添花，失败不能影响主歌词落盘
       log.warn(`lyric supplement failed ${task.musicInfo.name}`, err?.message ?? err)
     }
-    const merged = mergeLyric(
+    let merged = mergeLyric(
       lyric,
       tlyric,
       rlyric,
       setting['download.isDownloadTLyric'],
       setting['download.isDownloadRLyric'],
     )
-    if (setting['download.isDownloadLyric']) await writeFile(getLyricPath(task.filePath), merged, 'utf8')
-    if (setting['download.isEmbedLyric']) await writeLyric(task.filePath, merged)
+    // mergeLyric 会重建整个文件、丢掉头部，所以标注只能加在合并之后
+    if (fromModel) merged = `${AI_LYRIC_TAG}\n${merged}`
+    if (Boolean(options?.forceFile) || setting['download.isDownloadLyric']) await writeFile(getLyricPath(task.filePath), merged, 'utf8')
+    if (!options?.skipEmbed && setting['download.isEmbedLyric']) await writeLyric(task.filePath, merged)
     return { state: 'ok', error: '' }
   } catch (err: any) {
     traceError(`lyric ${task.musicInfo.name}`, err)
@@ -604,6 +612,43 @@ const downloadOneTask = async(task: DownloadTask) => {
   }
 }
 
+/** 仅下载歌词：不请求音频地址、不创建音频文件，只把歌词落到目录里 */
+const runLyricOnly = async(
+  task: DownloadTask,
+  dir: string,
+  baseName: string,
+  setting: typeof settingState.setting,
+) => {
+  const lyricPath = joinPath(dir, `${baseName}.lrc`)
+  task.filePath = lyricPath
+  task.fileName = `${baseName}.lrc`
+  task.ext = 'lrc'
+  task.stage = 'tagging'
+  task.progress = 0.2
+  commit(task)
+
+  if (setting['download.isSkipExist'] && await existsFile(lyricPath)) {
+    const size = await stat(lyricPath).then(res => res.size).catch(() => 0)
+    task.total = size
+    task.downloaded = size
+    task.progress = 1
+    task.stage = ''
+    task.warning = [task.warning, '已存在同名歌词，已跳过'].filter(Boolean).join('；')
+    return
+  }
+
+  const result = await writeTaskLyric(task, false, { skipEmbed: true, forceFile: true })
+  task.lyricState = result.state
+  if (result.state != 'ok') throw new Error(result.error.length ? result.error : '歌词获取失败')
+
+  const size = await stat(lyricPath).then(res => res.size).catch(() => 0)
+  task.total = size
+  task.downloaded = size
+  task.progress = 1
+  task.stage = ''
+  commit(task)
+}
+
 const runDownloadSteps = async(
   task: DownloadTask,
   setting: typeof settingState.setting,
@@ -614,6 +659,12 @@ const runDownloadSteps = async(
   if (warning) task.warning = warning
 
   const baseName = buildFileName(task.musicInfo, setting['download.fileName'], setting['download.fileNameTemplate'])
+
+  // 仅下载歌词模式：整条音频链路都跳过，直接写 .lrc
+  if (setting['download.isLyricOnly']) {
+    await runLyricOnly(task, dir, baseName, setting)
+    return
+  }
 
   if (setting['download.isSkipExist']) {
     setStep('检查已存在文件')
@@ -973,6 +1024,8 @@ export const getLastSpaceInfo = () => lastSpaceInfo
 /** 只做提示不阻断：用户可能就是想先把队列排上，等清了空间再下 */
 const checkSpace = async(count: number, quality: string) => {
   lastSpaceInfo = null
+  // 仅歌词模式不写音频，体积可以忽略，别拿音频大小吓唬用户
+  if (settingState.setting['download.isLyricOnly']) return
   const per = BYTES_PER_TRACK[quality] ?? BYTES_PER_TRACK['320k']
   const need = per * Math.max(1, count)
   try {

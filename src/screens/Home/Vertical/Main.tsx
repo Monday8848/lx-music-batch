@@ -4,6 +4,7 @@ import Search from '../Views/Search'
 import SongList from '../Views/SongList'
 import Mylist from '../Views/Mylist'
 import Download from '../Views/Download'
+import FileManager from '../Views/FileManager'
 import Leaderboard from '../Views/Leaderboard'
 import Setting from '../Views/Setting'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
@@ -199,13 +200,34 @@ const DownloadPage = () => {
   return visible ? component : null
 }
 
+const FileManagerPage = () => {
+  const [visible, setVisible] = useState(commonState.navActiveId == 'nav_file')
+  const component = useMemo(() => <FileManager />, [])
+  useEffect(() => {
+    const handleNavIdUpdate = (id: CommonState['navActiveId']) => {
+      if (id == 'nav_file') {
+        requestAnimationFrame(() => {
+          setVisible(true)
+        })
+      }
+    }
+    global.state_event.on('navActiveIdUpdated', handleNavIdUpdate)
+
+    return () => {
+      global.state_event.off('navActiveIdUpdated', handleNavIdUpdate)
+    }
+  }, [])
+  return visible ? component : null
+}
+
 const viewMap = {
   nav_search: 0,
   nav_songlist: 1,
   nav_top: 2,
   nav_love: 3,
   nav_download: 4,
-  nav_setting: 5,
+  nav_file: 5,
+  nav_setting: 6,
 }
 const indexMap = [
   'nav_search',
@@ -213,6 +235,7 @@ const indexMap = [
   'nav_top',
   'nav_love',
   'nav_download',
+  'nav_file',
   'nav_setting',
 ] as const
 
@@ -311,6 +334,9 @@ const Main = () => {
       </View>
       <View collapsable={false} key="nav_download" style={styles.pageStyle}>
         <DownloadPage />
+      </View>
+      <View collapsable={false} key="nav_file" style={styles.pageStyle}>
+        <FileManagerPage />
       </View>
       <View collapsable={false} key="nav_setting" style={styles.pageStyle}>
         <SettingPage />

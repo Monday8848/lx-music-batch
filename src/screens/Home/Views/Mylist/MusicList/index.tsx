@@ -18,6 +18,17 @@ import MusicToggleModal, { type MusicToggleModalType } from './MusicToggleModal'
 import { enqueueDownloads, getLastSpaceInfo } from '@/core/download'
 
 
+/** 下载目录按来源分：取当前所在列表的真实名字，不再统一塞进「我的列表」 */
+const getActiveListName = () => {
+  const id = listState.activeListId
+  const hit = listState.allList.find(item => item.id == id) ??
+    listState.userList.find(item => item.id == id)
+  const name = hit?.name?.trim()
+  if (name) return name
+  return '我的列表'
+}
+
+
 export default () => {
   // const t = useI18n()
   const activeListRef = useRef<ActiveListType>(null)
@@ -106,7 +117,7 @@ export default () => {
       toast(global.i18n.t('download_permission_denied'), 'long')
       return
     }
-    const num = await enqueueDownloads(onlineList, { listName: '我的列表' })
+    const num = await enqueueDownloads(onlineList, { listName: getActiveListName() })
     const space = getLastSpaceInfo()
     if (space) {
       toast(global.i18n.t('download_low_space', {

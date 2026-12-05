@@ -397,6 +397,16 @@ declare global {
       'translate.apiKey': string
 
       /**
+       * 换源与 AI 同时开启时的先后顺序：cross-first 先借现成歌词，ai-first 先让模型翻
+       */
+      'download.lyricPriority': 'cross-first' | 'ai-first'
+
+      /**
+       * 只下载歌词，不请求音频地址、不创建音频文件
+       */
+      'download.isLyricOnly': boolean
+
+      /**
        * 是否把歌词写入音频标签（否则只保存 .lrc 文件）
        */
       'download.isEmbedLyric': boolean

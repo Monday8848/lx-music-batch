@@ -90,7 +90,7 @@ const TaskItem = memo(({ task, onRetry, onRemove }: {
         </View>
         <Text size={12} color={theme['c-font-label']} numberOfLines={1}>
           {task.musicInfo.singer}
-          {task.quality ? ` · ${formatQuality(task.quality, task.ext)}` : ''}
+          {task.quality ? ` · ${formatQuality(task.quality, task.ext)}` : task.ext == 'lrc' ? ` · ${t('download_quality_lyric')}` : ''}
           {task.total > 0 ? ` · ${formatSize(task.total)}` : ''}
           {task.status === 'downloading' && task.speed > 0 ? ` · ${formatSpeed(task.speed)}` : ''}
         </Text>
@@ -129,6 +129,7 @@ export default memo(() => {
 
   const lyricRetry = getLyricRetryStatus()
   const [lyricBusy, setLyricBusy] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const handleRetryLyrics = useCallback(async() => {
     if (lyricBusy) return
     setLyricBusy(true)
@@ -196,48 +197,60 @@ export default memo(() => {
         </Text>
         <View style={styles.headerBtns}>
           <Button
-            style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
+            style={{ ...styles.headerBtn, ...styles.primaryBtn, backgroundColor: stats.total ? theme['c-primary'] : theme['c-button-background'] }}
             onPress={() => { engine.paused ? resumeAllDownloads() : pauseAllDownloads() }}
             disabled={!stats.total}
           >
-            <Text size={12} color={theme['c-button-font']}>{engine.paused ? t('download_resume_all') : t('download_pause_all')}</Text>
-          </Button>
-          <Button
-            style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
-            onPress={() => { clearCompletedDownloads() }}
-            disabled={!stats.done}
-          >
-            <Text size={12} color={theme['c-button-font']}>{t('download_clear_done')}</Text>
-          </Button>
-          <Button
-            style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
-            onPress={() => {
-              const count = retryAllFailed()
-              toast(count ? t('download_retry_failed_started', { n: count }) : t('download_retry_failed_none'))
-            }}
-            disabled={!stats.error}
-          >
-            <Text size={12} color={theme['c-button-font']}>{t('download_retry_failed')}</Text>
-          </Button>
-          <Button
-            style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
-            onPress={handleRetryLyrics}
-            disabled={!stats.done || lyricRetry.running || lyricBusy}
-          >
-            <Text size={12} color={theme['c-button-font']}>
-              {lyricRetry.running
-                ? t('download_retry_lyric_running', { done: lyricRetry.done, total: lyricRetry.total })
-                : t('download_retry_lyric')}
+            <Text size={12} color={stats.total ? theme['c-primary-font'] : theme['c-button-font']}>
+              {engine.paused ? t('download_resume_all') : t('download_pause_all')}
             </Text>
           </Button>
           <Button
             style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
-            onPress={handleDiagnostics}
-            disabled={!stats.total}
+            onPress={() => { setMoreOpen(!moreOpen) }}
           >
-            <Text size={12} color={theme['c-button-font']}>{t('download_diagnostic')}</Text>
+            <Text size={12} color={theme['c-button-font']}>{moreOpen ? t('download_more_less') : t('download_more')}</Text>
           </Button>
         </View>
+        {moreOpen
+          ? <View style={styles.headerBtns}>
+              <Button
+                style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
+                onPress={() => { clearCompletedDownloads() }}
+                disabled={!stats.done}
+              >
+                <Text size={12} color={theme['c-button-font']}>{t('download_clear_done')}</Text>
+              </Button>
+              <Button
+                style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
+                onPress={() => {
+                  const count = retryAllFailed()
+                  toast(count ? t('download_retry_failed_started', { n: count }) : t('download_retry_failed_none'))
+                }}
+                disabled={!stats.error}
+              >
+                <Text size={12} color={theme['c-button-font']}>{t('download_retry_failed')}</Text>
+              </Button>
+              <Button
+                style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
+                onPress={handleRetryLyrics}
+                disabled={!stats.done || lyricRetry.running || lyricBusy}
+              >
+                <Text size={12} color={theme['c-button-font']}>
+                  {lyricRetry.running
+                    ? t('download_retry_lyric_running', { done: lyricRetry.done, total: lyricRetry.total })
+                    : t('download_retry_lyric')}
+                </Text>
+              </Button>
+              <Button
+                style={{ ...styles.headerBtn, backgroundColor: theme['c-button-background'] }}
+                onPress={handleDiagnostics}
+                disabled={!stats.total}
+              >
+                <Text size={12} color={theme['c-button-font']}>{t('download_diagnostic')}</Text>
+              </Button>
+            </View>
+          : null}
       </View>
       {
         tasks.length
@@ -296,6 +309,10 @@ const styles = createStyle({
     borderRadius: BorderRadius.normal,
     marginRight: 8,
     marginBottom: 6,
+  },
+  primaryBtn: {
+    minWidth: 72,
+    alignItems: 'center',
   },
   list: {
     flex: 1,

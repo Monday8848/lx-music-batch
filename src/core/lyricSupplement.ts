@@ -18,8 +18,11 @@ const MODEL_TIMEOUT = 25 * 1000
 const ALIGN_TOLERANCE = 500
 // 跨源译文至少要有这么多比例能对上主歌词，才认为不是另一个版本
 const ALIGN_ACCEPT_RATE = 0.6
-const MAX_MODEL_LINES = 160
-const MAX_MODEL_CHARS = 6000
+// 单次请求的上限，超过就切片，避免长歌词后半段被直接丢弃
+const CHUNK_MAX_LINES = 120
+const CHUNK_MAX_CHARS = 4500
+/** 只标在 AI 生成的那部分歌词头部，换源借来的不标 */
+export const AI_LYRIC_TAG = '[by:LX Music Batch · AI 翻译]'
 
 export interface LyricSupplementResult {
   tlyric: string
@@ -183,21 +186,31 @@ const fromCrossSource = async(musicInfo: LX.Music.MusicInfoOnline, main: LrcLine
   return EMPTY_RESULT
 }
 
-interface ModelLine {
-  i: number
-  zh?: string
-  ro?: string
+interface ModelTarget {
+  text: string
+  /** 该原文在主歌词里出现的所有行号，副歌重复时一次翻译即可 */
+  indexes: number[]
 }
 
-const SYSTEM_PROMPT = `你是歌词排版助手，负责给一首歌的歌词逐行补全中文翻译和日语罗马音。
-规则：
-1. 把每行翻译成自然、口语化的简体中文，保留原意与语气，不要解释、不要加注释、不要加引号。
-2. 如果该行是日语，给出整行罗马音：平文式（Hepburn）拼写，按词用空格分隔，汉字按歌词语境取读音。
-3. 已经是中文的行，zh 留空字符串。
-4. 不是日语的行，ro 留空字符串。
-5. 纯音乐、无意义的行，zh 和 ro 都留空字符串。
-6. 必须覆盖输入里的每一行，i 原样返回，不要新增或遗漏。
-输出必须是 JSON 对象，格式为 {"lines":[{"i":0,"zh":"...","ro":"..."}]}。只输出 JSON。`
+const collectTargets = (main: LrcLine[], needT: boolean, needR: boolean) => {
+  const byText = new Map<string, ModelTarget>()
+  for (let i = 0; i < main.length; i++) {
+    const text = main[i].text
+    if (!text) continue
+    if (!(needT && shouldTranslate(text)) && !(needR && isJapanese(text))) continue
+    const hit = byText.get(text)
+    if (hit) hit.indexes.push(i)
+    else byText.set(text, { text, indexes: [i] })
+  }
+  return [...byText.values()]
+}
+
+const SYSTEM_PROMPT = `你在为歌词做逐行中文翻译与日语罗马音，只输出结果。
+1. 中文译文要口语化、贴原意、保留语气；不逐字直译，不加引号、不加注释、不补原文没有的内容。
+2. 日语行另给平文式（Hepburn）罗马音，按词用空格分隔，汉字按歌词语境取读音。
+3. 原文已是中文则译文留空；不是日语的行则罗马音留空；纯符号、纯语气词两者都留空。
+4. 输入每项的 i 必须原样带回，不得增删、不得改序。
+5. 只输出 JSON：{"l":[[i,"译文","罗马音"]]}，不要 markdown，不要其他字段。`
 
 const stripCodeFence = (content: string) => {
   const trimmed = content.trim()
@@ -205,33 +218,29 @@ const stripCodeFence = (content: string) => {
   return match ? match[1] : trimmed
 }
 
-/** 调用 DeepSeek 批量生成译文与罗马音 */
-const fromModel = async(
-  main: LrcLine[],
+interface ChunkResult {
+  tMap: Map<number, string>
+  rMap: Map<number, string>
+}
+
+/** 请求一片歌词。返回空 map 表示这片失败，不影响其它片 */
+const requestChunk = async(
+  items: ModelTarget[],
   needT: boolean,
   needR: boolean,
   apiKey: string,
-): Promise<LyricSupplementResult> => {
-  const indexes: number[] = []
-  let chars = 0
-  for (let i = 0; i < main.length; i++) {
-    const text = main[i].text
-    if (!text) continue
-    const wantsRomaji = needR && isJapanese(text)
-    const wantsTranslation = needT && shouldTranslate(text)
-    if (!wantsRomaji && !wantsTranslation) continue
-    if (indexes.length >= MAX_MODEL_LINES) break
-    if (chars + text.length > MAX_MODEL_CHARS) break
-    chars += text.length
-    indexes.push(i)
-  }
-  if (!indexes.length) return EMPTY_RESULT
+): Promise<ChunkResult> => {
+  const tMap = new Map<number, string>()
+  const rMap = new Map<number, string>()
+  if (!items.length) return { tMap, rMap }
 
+  const chars = items.reduce((sum, item) => sum + item.text.length, 0)
   const payload = {
-    lines: indexes.map((i) => ({ i, text: main[i].text })),
-    needTranslation: needT,
-    needRomaji: needR,
+    l: items.map((item, i) => ({ i, t: item.text })),
+    t: needT,
+    r: needR,
   }
+  const maxTokens = Math.min(4000, Math.max(600, Math.ceil(chars * 2.2) + 200))
 
   let content = ''
   try {
@@ -250,8 +259,8 @@ const fromModel = async(
           { role: 'user', content: JSON.stringify(payload) },
         ],
         response_format: { type: 'json_object' },
-        temperature: 0.3,
-        max_tokens: 4000,
+        temperature: 0.2,
+        max_tokens: maxTokens,
         // 歌词翻译不需要推理，关掉可以显著降低延迟与费用
         thinking: { type: 'disabled' },
         stream: false,
@@ -261,7 +270,7 @@ const fromModel = async(
 
     if (!res.ok) {
       log.warn('supplement: model http', res.status, await res.text().catch(() => ''))
-      return EMPTY_RESULT
+      return { tMap, rMap }
     }
     const data = await res.json() as {
       choices?: Array<{ message?: { content?: string } }>
@@ -269,25 +278,72 @@ const fromModel = async(
     content = data.choices?.[0]?.message?.content ?? ''
   } catch (err: any) {
     log.warn('supplement: model request failed', err?.message ?? err)
-    return EMPTY_RESULT
+    return { tMap, rMap }
   }
 
-  let parsed: { lines?: ModelLine[] }
+  let parsed: { l?: unknown, lines?: Array<{ i?: number, zh?: string, ro?: string }> }
   try {
     parsed = JSON.parse(stripCodeFence(content))
   } catch {
     log.warn('supplement: model output is not json')
-    return EMPTY_RESULT
+    return { tMap, rMap }
   }
-  if (!Array.isArray(parsed.lines)) return EMPTY_RESULT
+
+  // 新格式是三元组，旧格式是对象数组，两种都吃，避免模型不听话时整片白跑
+  let rows: unknown[]
+  if (Array.isArray(parsed.l)) rows = parsed.l
+  else if (Array.isArray(parsed.lines)) rows = parsed.lines.map(item => [item?.i, item?.zh, item?.ro])
+  else return { tMap, rMap }
+
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue
+    const target = items[Number(row[0])]
+    if (!target) continue
+    const zh = typeof row[1] == 'string' ? row[1].trim() : ''
+    const ro = typeof row[2] == 'string' ? row[2].trim() : ''
+    if (!zh && !ro) continue
+    for (const index of target.indexes) {
+      if (needT && zh) tMap.set(index, zh)
+      if (needR && ro) rMap.set(index, ro)
+    }
+  }
+  return { tMap, rMap }
+}
+
+/** 调用 DeepSeek 批量生成译文与罗马音。长歌词切片串行请求，单片失败不拖累其它片 */
+const fromModel = async(
+  main: LrcLine[],
+  needT: boolean,
+  needR: boolean,
+  apiKey: string,
+): Promise<LyricSupplementResult> => {
+  const targets = collectTargets(main, needT, needR)
+  if (!targets.length) return EMPTY_RESULT
+
+  const chunks: ModelTarget[][] = []
+  let current: ModelTarget[] = []
+  let chars = 0
+  for (const item of targets) {
+    if (
+      current.length &&
+      (current.length >= CHUNK_MAX_LINES || chars + item.text.length > CHUNK_MAX_CHARS)
+    ) {
+      chunks.push(current)
+      current = []
+      chars = 0
+    }
+    current.push(item)
+    chars += item.text.length
+  }
+  if (current.length) chunks.push(current)
 
   const tMap = new Map<number, string>()
   const rMap = new Map<number, string>()
-  for (const item of parsed.lines) {
-    const i = Number(item?.i)
-    if (!Number.isInteger(i) || i < 0 || i >= main.length) continue
-    if (needT && typeof item.zh == 'string' && item.zh.trim()) tMap.set(i, item.zh.trim())
-    if (needR && typeof item.ro == 'string' && item.ro.trim()) rMap.set(i, item.ro.trim())
+  for (let i = 0; i < chunks.length; i++) {
+    if (chunks.length > 1) log.info(`supplement: model chunk ${i + 1}/${chunks.length}`)
+    const part = await requestChunk(chunks[i], needT, needR, apiKey)
+    part.tMap.forEach((value, key) => { tMap.set(key, value) })
+    part.rMap.forEach((value, key) => { rMap.set(key, value) })
   }
 
   return {
@@ -298,9 +354,19 @@ const fromModel = async(
   }
 }
 
+const mergeSupplement = (
+  base: LyricSupplementResult,
+  extra: LyricSupplementResult,
+): LyricSupplementResult => ({
+  tlyric: base.tlyric || extra.tlyric,
+  rlyric: base.rlyric || extra.rlyric,
+  fromCrossSource: base.fromCrossSource || extra.fromCrossSource,
+  fromModel: base.fromModel || extra.fromModel,
+})
+
 /**
  * 补全缺失的翻译与罗马音。
- * 顺序：其它音源的现成歌词 -> DeepSeek 生成（需开关与 Key）。
+ * 两档顺序：cross-first 先借现成的再用 AI 补缺；ai-first 先让模型翻，模型不可用或失败再换源。
  */
 export const supplementLyric = async({
   musicInfo,
@@ -321,28 +387,30 @@ export const supplementLyric = async({
   const main = parseLrc(lyric)
   if (!main.length) return EMPTY_RESULT
 
-  let result: LyricSupplementResult = { ...EMPTY_RESULT }
-  if (setting['download.isSupplementLyric']) {
-    result = await fromCrossSource(musicInfo, main, needT, needR)
-  }
-
-  const stillNeedT = needT && !result.tlyric
-  const stillNeedR = needR && !result.rlyric
+  const allowCross = setting['download.isSupplementLyric']
   const apiKey = (setting['translate.apiKey'] ?? '').trim()
-  if (
-    (stillNeedT || stillNeedR) &&
-    apiKey &&
-    setting['download.isSupplementLyric'] &&
-    setting['download.isMachineTranslate']
-  ) {
-    const generated = await fromModel(main, stillNeedT, stillNeedR, apiKey)
-    result = {
-      tlyric: result.tlyric || generated.tlyric,
-      rlyric: result.rlyric || generated.rlyric,
-      fromCrossSource: result.fromCrossSource,
-      fromModel: generated.fromModel,
+  const allowAi = setting['download.isMachineTranslate'] && Boolean(apiKey)
+  if (!allowCross && !allowAi) return EMPTY_RESULT
+
+  let result: LyricSupplementResult = { ...EMPTY_RESULT }
+
+  if (setting['download.lyricPriority'] == 'ai-first' && allowAi) {
+    result = mergeSupplement(result, await fromModel(main, needT, needR, apiKey))
+    const stillT = needT && !result.tlyric
+    const stillR = needR && !result.rlyric
+    if (allowCross && (stillT || stillR)) {
+      result = mergeSupplement(result, await fromCrossSource(musicInfo, main, stillT, stillR))
     }
+    return result
   }
 
+  if (allowCross) {
+    result = mergeSupplement(result, await fromCrossSource(musicInfo, main, needT, needR))
+  }
+  const stillT = needT && !result.tlyric
+  const stillR = needR && !result.rlyric
+  if (allowAi && (stillT || stillR)) {
+    result = mergeSupplement(result, await fromModel(main, stillT, stillR, apiKey))
+  }
   return result
 }

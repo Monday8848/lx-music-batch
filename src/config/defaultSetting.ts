@@ -78,6 +78,8 @@ const defaultSetting: LX.AppSetting = {
   'download.isMachineTranslate': false,
   'download.isSupplementRomaji': true,
   'translate.apiKey': '',
+  'download.lyricPriority': 'cross-first',
+  'download.isLyricOnly': false,
   'download.isEmbedLyric': true,
   'download.isDownloadPic': true,
   'download.isWriteMetadata': true,

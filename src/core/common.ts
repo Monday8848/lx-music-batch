@@ -22,6 +22,11 @@ const throttleSaveSetting = throttle(() => {
   void saveData(storageDataPrefix.setting, settingState.setting)
 })
 
+/** 立即落盘。节流队列可能还压着上一次写入，Key 这类不能丢的字段改完立刻调一次 */
+export const flushSetting = () => {
+  void saveData(storageDataPrefix.setting, settingState.setting)
+}
+
 /**
  * 初始化设置
  */
