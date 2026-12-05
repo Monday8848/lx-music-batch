@@ -197,11 +197,11 @@ export default memo(() => {
         </Text>
         <View style={styles.headerBtns}>
           <Button
-            style={{ ...styles.headerBtn, ...styles.primaryBtn, backgroundColor: stats.total ? theme['c-primary'] : theme['c-button-background'] }}
+            style={{ ...styles.headerBtn, ...styles.primaryBtn, backgroundColor: theme['c-button-background'] }}
             onPress={() => { engine.paused ? resumeAllDownloads() : pauseAllDownloads() }}
             disabled={!stats.total}
           >
-            <Text size={12} color={stats.total ? theme['c-primary-font'] : theme['c-button-font']}>
+            <Text size={12} color={theme['c-button-font']}>
               {engine.paused ? t('download_resume_all') : t('download_pause_all')}
             </Text>
           </Button>
